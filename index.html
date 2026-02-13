@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RAVI_OS // OMNI-CORE WARFARE INTERFACE</title>
+    <style>
+        /* =========================================
+           [01] CORE VARIABLES & RESETS
+        ========================================= */
+        :root {
+            --neon-blue: #00f3ff;
+            --neon-green: #00ff33;
+            --neon-red: #ff003c;
+            --dark-blue: #001a1a;
+            --grid-color: rgba(0, 243, 255, 0.05);
+            --bg-color: #010404;
+            --font-main: 'Courier New', Courier, monospace;
+            --font-ui: 'Lucida Console', Monaco, monospace;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        
+        body, html {
+            width: 100vw; height: 100vh; background: var(--bg-color);
+            color: var(--neon-blue); font-family: var(--font-main);
+            overflow: hidden; user-select: none;
+        }
+
+        /* =========================================
+           [02] BACKGROUND LAYERS & EFFECTS
+        ========================================= */
+        #matrixCanvas, #networkCanvas { position: absolute; top: 0; left: 0; z-index: 1; opacity: 0.3; }
+        #networkCanvas { z-index: 2; opacity: 0.4; }
+        
+        .grid-overlay {
+            position: absolute; inset: 0; z-index: 3; pointer-events: none;
+            background-image: linear-gradient(var(--grid-color) 1px, transparent 1px),
+                              linear-gradient(90deg, var(--grid-color) 1px, transparent 1px);
+            background-size: 40px 40px;
+        }
+
+        .crt-scanlines {
+            position: absolute; inset: 0; z-index: 999; pointer-events: none;
+            background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.2) 50%),
+                        linear-gradient(90deg, rgba(255, 0, 0, 0.03), rgba(0, 255, 0, 0.01), rgba(0, 0, 255, 0.03));
+            background-size: 100% 3px, 3px 100%;
+            animation: flicker 0.15s infinite; opacity: 0.7;
+        }
+
+        .vignette {
+            position: absolute; inset: 0; z-index: 4; pointer-events: none;
+            background: radial-gradient(circle at center, transparent 40%, #000 120%);
+        }
+
+        /* =========================================
+           [03] GRID LAYOUT ARCHITECTURE
+        ========================================= */
+        .omni-hud {
+            position: relative; z-index: 10; display: grid;
+            grid-template-columns: 350px 1fr 350px;
+            grid-template-rows: 90px 1fr 220px; gap: 15px;
+            width: 100%; height: 100%; padding: 15px;
+        }
+
+        /* =========================================
+           [04] SCI-FI PANEL STYLING
+        ========================================= */
+        .sci-fi-box {
+            background: rgba(0, 10, 10, 0.75); border: 1px solid rgba(0, 243, 255, 0.3);
+            position: relative; padding: 15px; display: flex; flex-direction: column;
+            clip-path: polygon(0 0, calc(100% - 20px) 0, 100% 20px, 100% 100%, 20px 100%, 0 calc(100% - 20px));
+            box-shadow: inset 0 0 20px rgba(0, 243, 255, 0.05);
+            backdrop-filter: blur(4px);
+        }
+        .sci-fi-box::before {
+            content: ''; position: absolute; top: 0; left: 0; width: 100%; height: 2px;
+            background: linear-gradient(90deg, transparent, var(--neon-blue), transparent);
+        }
+
+        .box-title {
+            font-size: 12px; font-weight: bold; letter-spacing: 2px; color: var(--neon-blue);
+            border-bottom: 1px dashed rgba(0, 243, 255, 0.4); padding-bottom: 5px; margin-bottom: 10px;
+            display: flex; justify-content: space-between; text-transform: uppercase;
+        }
+
+        .box-title .status-dot {
+            width: 8px; height: 8px; background: var(--neon-green); border-radius: 50%;
+            box-shadow: 0 0 8px var(--neon-green); animation: blink 1s infinite;
+        }
+
+        /* =========================================
+           [05] TOP HEADER MODULES
+        ========================================= */
+        .sys-clock { font-size: 2.2rem; font-family: var(--font-ui); text-shadow: 0 0 10px var(--neon-blue); }
+        .sys-date { font-size: 0.8rem; letter-spacing: 4px; opacity: 0.7; }
+
+        .global-status { text-align: center; display: flex; flex-direction: column; justify-content: center; align-items: center; border:none; background:transparent;}
+        .global-title { font-size: 2rem; font-weight: 900; letter-spacing: 15px; text-shadow: 0 0 20px var(--neon-blue); margin-bottom: 5px;}
+        .global-sub { font-size: 12px; letter-spacing: 5px; color: var(--neon-green); }
+
+        /* =========================================
+           [06] LEFT MODULES (SAT & SYS RES)
+        ========================================= */
+        .radar-container { position: relative; width: 100%; height: 180px; display: flex; justify-content: center; align-items: center; background: #000; border: 1px solid var(--dark-blue); border-radius: 50%; overflow: hidden;}
+        #radarCanvas { width: 100%; height: 100%; border-radius: 50%; }
+        
+        .resource-bar { margin: 8px 0; }
+        .res-label { font-size: 10px; display: flex; justify-content: space-between; margin-bottom: 3px; }
+        .res-track { width: 100%; height: 8px; background: #002222; border: 1px solid rgba(0,243,255,0.2); }
+        .res-fill { height: 100%; background: var(--neon-blue); box-shadow: 0 0 10px var(--neon-blue); transition: width 0.2s ease; }
+
+        /* =========================================
+           [07] CENTER JARVIS CORE
+        ========================================= */
+        .core-stage { grid-column: 2; display: flex; align-items: center; justify-content: center; position: relative; perspective: 1000px; }
+        .jarvis-orb { position: relative; width: 500px; height: 500px; display: flex; align-items: center; justify-content: center; transform-style: preserve-3d; }
+        
+        .j-ring { position: absolute; border-radius: 50%; border: 2px solid transparent; }
+        .j-1 { width: 480px; height: 480px; border-top: 3px solid var(--neon-blue); border-bottom: 3px solid var(--neon-blue); animation: spinX 10s linear infinite; }
+        .j-2 { width: 440px; height: 440px; border-left: 2px dashed var(--neon-green); border-right: 2px dashed var(--neon-green); animation: spinY 15s linear infinite; }
+        .j-3 { width: 380px; height: 380px; border: 1px solid rgba(0,243,255,0.5); background: repeating-conic-gradient(from 0deg, transparent 0deg 10deg, rgba(0,243,255,0.1) 10deg 20deg); animation: spinZ 20s linear infinite; }
+        
+        .j-center {
+            width: 200px; height: 200px; background: radial-gradient(circle, rgba(0,243,255,0.2) 0%, transparent 70%);
+            border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center;
+            box-shadow: 0 0 50px rgba(0,243,255,0.4); animation: pulseOrb 2s ease-in-out infinite; z-index: 10;
+        }
+        .j-center h1 { font-size: 4rem; margin: 0; text-shadow: 0 0 30px var(--neon-blue); letter-spacing: 5px; }
+
+        /* =========================================
+           [08] RIGHT MODULES (BRUTE FORCE & BIO)
+        ========================================= */
+        .brute-force-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 3px; font-family: var(--font-ui); font-size: 14px; margin-top: 10px; }
+        .hex-cell { background: rgba(255,0,60,0.1); border: 1px solid var(--neon-red); color: var(--neon-red); text-align: center; padding: 4px 0; }
+        
+        .dna-box { height: 100px; border-top: 1px solid var(--neon-green); border-bottom: 1px solid var(--neon-green); display: flex; align-items: center; justify-content: center; overflow: hidden; margin-top: 15px;}
+        .dna-text { font-size: 10px; color: var(--neon-green); white-space: pre; line-height: 1.2; text-align: center;}
+
+        /* =========================================
+           [09] BOTTOM MODULES (TERMINAL & LOGS)
+        ========================================= */
+        .terminal-wrapper { grid-column: 1 / 3; display: flex; flex-direction: column; }
+        .term-output { flex-grow: 1; overflow-y: auto; font-size: 13px; color: var(--neon-blue); line-height: 1.5; padding-right: 5px; display: flex; flex-direction: column-reverse;}
+        .term-line { margin-bottom: 4px; }
+        .term-line.cmd { color: #fff; font-weight: bold; }
+        .term-line.succ { color: var(--neon-green); }
+        .term-line.err { color: var(--neon-red); }
+        
+        .input-line { display: flex; font-size: 14px; margin-top: 10px; color: #fff; font-weight: bold;}
+        .cursor { display: inline-block; width: 8px; height: 15px; background: var(--neon-blue); animation: blink 1s infinite; margin-left: 5px;}
+
+        .encryption-flow { overflow: hidden; font-size: 10px; opacity: 0.8; line-height: 1.4; color: var(--neon-green); }
+
+        /* =========================================
+           [10] ANIMATIONS
+        ========================================= */
+        @keyframes spinX { 0% { transform: rotateX(0deg) rotateY(0deg) rotateZ(0deg); } 100% { transform: rotateX(360deg) rotateY(180deg) rotateZ(360deg); } }
+        @keyframes spinY { 0% { transform: rotateX(180deg) rotateY(0deg) rotateZ(180deg); } 100% { transform: rotateX(360deg) rotateY(360deg) rotateZ(0deg); } }
+        @keyframes spinZ { 0% { transform: rotateZ(0deg); } 100% { transform: rotateZ(-360deg); } }
+        @keyframes pulseOrb { 0%, 100% { transform: scale(1); opacity: 0.8; } 50% { transform: scale(1.05); opacity: 1; box-shadow: 0 0 80px rgba(0,243,255,0.6); } }
+        @keyframes blink { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0; } }
+        @keyframes flicker { 0% { opacity: 0.8; } 50% { opacity: 0.6; } 100% { opacity: 0.9; } }
+
+        /* RED ALERT OVERRIDE */
+        body.red-alert {
+            --neon-blue: #ff003c;
+            --neon-green: #ff5500;
+            --grid-color: rgba(255, 0, 60, 0.1);
+        }
+        body.red-alert .sci-fi-box { box-shadow: inset 0 0 30px rgba(255, 0, 60, 0.2); border-color: var(--neon-red); }
+        body.red-alert .j-center h1 { color: #fff; text-shadow: 0 0 40px var(--neon-red); animation: shake 0.5s infinite; }
+        @keyframes shake { 0%, 100% { transform: translate(0,0); } 25% { transform: translate(-2px, 2px); } 50% { transform: translate(2px, -2px); } 75% { transform: translate(-2px, -2px); } }
+
+        /* Hide scrollbars */
+        ::-webkit-scrollbar { width: 4px; } ::-webkit-scrollbar-thumb { background: var(--neon-blue); }
+    </style>
+</head>
+<body>
+
+    <canvas id="matrixCanvas"></canvas>
+    <canvas id="networkCanvas"></canvas>
+    
+    <div class="grid-overlay"></div>
+    <div class="vignette"></div>
+    <div class="crt-scanlines"></div>
+
+    <div class="omni-hud">
+        
+        <div class="sci-fi-box">
+            <div class="box-title"><span>SYS_CHRONO_SYNC</span><div class="status-dot"></div></div>
+            <div class="sys-clock" id="main-clock">00:00:00</div>
+            <div class="sys-date" id="main-date">Loading...</div>
+            <div style="margin-top: 10px; font-size: 10px; border-top: 1px solid rgba(0,243,255,0.2); padding-top: 5px;">
+                LOC: 28.6139° N, 77.2090° E [INDIA]<br>
+                UPLINK: SECURE (RSA-4096)
+            </div>
+        </div>
+
+        <div class="sci-fi-box global-status">
+            <div class="global-title">RAVI-OS</div>
+            <div class="global-sub">ARTIFICIAL TACTICAL INTELLIGENCE V.9.0</div>
+            <div style="font-size: 10px; margin-top: 5px; opacity: 0.6;">[CLICK ANYWHERE TO TOGGLE RED ALERT]</div>
+        </div>
+
+        <div class="sci-fi-box">
+            <div class="box-title"><span>THREAT_ANALYSIS</span><div class="status-dot" style="background:var(--neon-red)"></div></div>
+            <div style="display:flex; justify-content:space-between; font-size:11px; margin-bottom:5px;">
+                <span>TARGET_IP: 192.168.0.224</span><span style="color:var(--neon-red)">[LOCK]</span>
+            </div>
+            <div class="resource-bar">
+                <div class="res-label"><span>FIREWALL_INTEGRITY</span><span id="fw-val">42%</span></div>
+                <div class="res-track"><div class="res-fill" id="fw-bar" style="width: 42%; background:var(--neon-red);"></div></div>
+            </div>
+            <div style="font-size:10px; color:var(--neon-red); margin-top:5px; text-align:right;">DECRYPTION_IMMINENT</div>
+        </div>
+
+        <div class="sci-fi-box">
+            <div class="box-title"><span>SAT_RADAR_SWEEP</span></div>
+            <div class="radar-container"><canvas id="radarCanvas"></canvas></div>
+            
+            <div class="box-title" style="margin-top: 15px;"><span>HARDWARE_ALLOC</span></div>
+            <div class="resource-bar">
+                <div class="res-label"><span>CPU_CORE_CLUSTER</span><span id="cpu-val">0%</span></div>
+                <div class="res-track"><div class="res-fill" id="cpu-bar" style="width: 0%"></div></div>
+            </div>
+            <div class="resource-bar">
+                <div class="res-label"><span>NEURAL_RAM</span><span id="ram-val">0%</span></div>
+                <div class="res-track"><div class="res-fill" id="ram-bar" style="width: 0%"></div></div>
+            </div>
+        </div>
+
+        <div class="core-stage">
+            <div class="jarvis-orb">
+                <div class="j-ring j-1"></div>
+                <div class="j-ring j-2"></div>
+                <div class="j-ring j-3"></div>
+                <div class="j-center">
+                    <div style="font-size:12px; letter-spacing:4px; opacity:0.8;">AUTHORISED</div>
+                    <h1>RAVI</h1>
+                    <div style="font-size:10px; margin-top:5px; border:1px solid var(--neon-blue); padding:2px 10px;">SYS_ADMIN</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="sci-fi-box">
+            <div class="box-title"><span>HASH_COLLISION_ENGINE</span><div class="status-dot" style="background:var(--neon-red)"></div></div>
+            <div style="font-size:11px; color:var(--neon-red); text-align:center;">CRACKING MD5_PAYLOAD...</div>
+            <div class="brute-force-grid" id="brute-grid">
+                </div>
+            
+            <div class="box-title" style="margin-top: 20px;"><span>BIO_METRIC_LINK</span></div>
+            <div class="dna-box">
+                <div class="dna-text" id="dna-sequence">Initializing DNA Sequence...</div>
+            </div>
+        </div>
+
+        <div class="sci-fi-box terminal-wrapper">
+            <div class="box-title"><span>ROOT_TERMINAL_SESSION</span></div>
+            <div class="term-output" id="terminal-out">
+                </div>
+            <div class="input-line">
+                root@ravi-os:~# <span id="term-typer" style="margin-left: 8px; color: var(--neon-green);"></span><span class="cursor"></span>
+            </div>
+        </div>
+
+        <div class="sci-fi-box">
+            <div class="box-title"><span>PACKET_SNIFFER</span></div>
+            <div class="encryption-flow" id="enc-flow"></div>
+        </div>
+
+    </div>
+
+    <script>
+        /**
+         * RAVI-OS ENGINE (Object Oriented Architecture)
+         * Manages UI Canvas rendering, DOM updates, and Procedural Data
+         */
+
+        // Utility Math
+        const rand = (min, max) => Math.random() * (max - min) + min;
+        const randInt = (min, max) => Math.floor(rand(min, max));
+
+        // --- 1. MATRIX RAIN ENGINE ---
+        class MatrixRain {
+            constructor() {
+                this.canvas = document.getElementById('matrixCanvas');
+                this.ctx = this.canvas.getContext('2d');
+                this.chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789$+-*/=%\"'#&_(),.;:?!\\|{}<>[]^~";
+                this.fontSize = 14;
+                this.resize();
+                window.addEventListener('resize', () => this.resize());
+            }
+            resize() {
+                this.canvas.width = window.innerWidth;
+                this.canvas.height = window.innerHeight;
+                this.columns = this.canvas.width / this.fontSize;
+                this.drops = Array(Math.floor(this.columns)).fill(1);
+            }
+            draw() {
+                this.ctx.fillStyle = "rgba(0, 0, 0, 0.05)";
+                this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+                this.ctx.fillStyle = getComputedStyle(document.body).getPropertyValue('--neon-green').trim();
+                this.ctx.font = this.fontSize + "px monospace";
+
+                for (let i = 0; i < this.drops.length; i++) {
+                    const text = this.chars.charAt(Math.floor(Math.random() * this.chars.length));
+                    this.ctx.fillText(text, i * this.fontSize, this.drops[i] * this.fontSize);
+                    if (this.drops[i] * this.fontSize > this.canvas.height && Math.random() > 0.975) {
+                        this.drops[i] = 0;
+                    }
+                    this.drops[i]++;
+                }
+            }
+        }
+
+        // --- 2. NETWORK NODE ENGINE (Particles) ---
+        class NetworkNodes {
+            constructor() {
+                this.canvas = document.getElementById('networkCanvas');
+                this.ctx = this.canvas.getContext('2d');
+                this.particles = [];
+                this.numParticles = 80;
+                this.resize();
+                window.addEventListener('resize', () => this.resize());
+                for(let i=0; i<this.numParticles; i++) this.particles.push(this.createParticle());
+            }
+            resize() {
+                this.canvas.width = window.innerWidth;
+                this.canvas.height = window.innerHeight;
+            }
+            createParticle() {
+                return {
+                    x: Math.random() * this.canvas.width, y: Math.random() * this.canvas.height,
+                    vx: (Math.random() - 0.5) * 1, vy: (Math.random() - 0.5) * 1, radius: Math.random() * 2 + 1
+                };
+            }
+            draw() {
+                this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+                const color = getComputedStyle(document.body).getPropertyValue('--neon-blue').trim();
+                
+                this.particles.forEach(p => {
+                    p.x += p.vx; p.y += p.vy;
+                    if(p.x < 0 || p.x > this.canvas.width) p.vx *= -1;
+                    if(p.y < 0 || p.y > this.canvas.height) p.vy *= -1;
+                    
+                    this.ctx.beginPath(); this.ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+                    this.ctx.fillStyle = color; this.ctx.fill();
+                });
+
+                // Connect nodes
+                for(let i=0; i<this.particles.length; i++) {
+                    for(let j=i+1; j<this.particles.length; j++) {
+                        const dx = this.particles[i].x - this.particles[j].x;
+                        const dy = this.particles[i].y - this.particles[j].y;
+                        const dist = Math.sqrt(dx*dx + dy*dy);
+                        if(dist < 120) {
+                            this.ctx.beginPath();
+                            this.ctx.strokeStyle = `rgba(0, 243, 255, ${1 - dist/120})`;
+                            this.ctx.lineWidth = 0.5;
+                            this.ctx.moveTo(this.particles[i].x, this.particles[i].y);
+                            this.ctx.lineTo(this.particles[j].x, this.particles[j].y);
+                            this.ctx.stroke();
+                        }
+                    }
+                }
+            }
+        }
+
+        // --- 3. SATELLITE RADAR ENGINE ---
+        class Radar {
+            constructor() {
+                this.canvas = document.getElementById('radarCanvas');
+                this.ctx = this.canvas.getContext('2d');
+                this.angle = 0;
+                this.blips = [];
+                // Fixed size for the radar box
+                this.canvas.width = 180; this.canvas.height = 180;
+                setInterval(() => this.generateBlip(), 2000);
+            }
+            generateBlip() {
+                const r = rand(20, 80); const a = rand(0, Math.PI*2);
+                this.blips.push({ x: 90 + Math.cos(a)*r, y: 90 + Math.sin(a)*r, life: 1.0 });
+            }
+            draw() {
+                this.ctx.clearRect(0,0,180,180);
+                const cx = 90, cy = 90, radius = 85;
+                const color = getComputedStyle(document.body).getPropertyValue('--neon-blue').trim();
+
+                // Grid rings
+                this.ctx.strokeStyle = 'rgba(0,243,255,0.3)'; this.ctx.lineWidth = 1;
+                for(let i=1; i<=3; i++) { this.ctx.beginPath(); this.ctx.arc(cx, cy, radius*(i/3), 0, Math.PI*2); this.ctx.stroke(); }
+                
+                // Crosshairs
+                this.ctx.beginPath(); this.ctx.moveTo(cx, 0); this.ctx.lineTo(cx, 180); this.ctx.moveTo(0, cy); this.ctx.lineTo(180, cy); this.ctx.stroke();
+
+                // Sweep
+                this.ctx.beginPath(); this.ctx.moveTo(cx, cy);
+                this.ctx.arc(cx, cy, radius, this.angle, this.angle + 0.2); this.ctx.lineTo(cx, cy);
+                this.ctx.fillStyle = `rgba(0,243,255,0.4)`; this.ctx.fill();
+
+                // Blips
+                for(let i = this.blips.length-1; i>=0; i--) {
+                    let b = this.blips[i];
+                    this.ctx.beginPath(); this.ctx.arc(b.x, b.y, 3, 0, Math.PI*2);
+                    this.ctx.fillStyle = `rgba(255,255,255,${b.life})`;
+                    this.ctx.shadowBlur = 10; this.ctx.shadowColor = '#fff';
+                    this.ctx.fill(); this.ctx.shadowBlur = 0;
+                    b.life -= 0.01;
+                    if(b.life <= 0) this.blips.splice(i, 1);
+                }
+                this.angle += 0.05;
+            }
+        }
+
+        // --- 4. DOM CONTROLLERS (Hacking UI) ---
+        const sysClock = document.getElementById('main-clock');
+        const sysDate = document.getElementById('main-date');
+        
+        function updateTime() {
+            const now = new Date();
+            sysClock.innerText = now.toLocaleTimeString('en-US', { hour12: false });
+            sysDate.innerText = now.toDateString().toUpperCase() + " | IST OFFSET";
+        }
+
+        // System Resources Logic
+        function updateResources() {
+            const c = randInt(40, 95); const r = randInt(60, 98); const f = Math.max(0, parseInt(document.getElementById('fw-val').innerText) - randInt(0, 3));
+            document.getElementById('cpu-val').innerText = c + "%"; document.getElementById('cpu-bar').style.width = c + "%";
+            document.getElementById('ram-val').innerText = r + "%"; document.getElementById('ram-bar').style.width = r + "%";
+            document.getElementById('fw-val').innerText = f + "%"; document.getElementById('fw-bar').style.width = f + "%";
+            if(f <= 0) document.getElementById('fw-val').innerText = "BREACHED";
+        }
+
+        // Brute Force Grid Logic
+        const bruteGrid = document.getElementById('brute-grid');
+        for(let i=0; i<18; i++) {
+            let div = document.createElement('div'); div.className = 'hex-cell'; bruteGrid.appendChild(div);
+        }
+        function updateBrute() {
+            const cells = bruteGrid.children;
+            for(let i=0; i<cells.length; i++) {
+                cells[i].innerText = Math.floor(Math.random()*256).toString(16).toUpperCase().padStart(2, '0');
+                cells[i].style.background = Math.random() > 0.8 ? 'rgba(255,0,60,0.5)' : 'rgba(255,0,60,0.1)';
+            }
+        }
+
+        // DNA Simulator
+        const dnaBox = document.getElementById('dna-sequence');
+        let dnaStr = "";
+        function streamDNA() {
+            const bases = ["A", "T", "G", "C"];
+            dnaStr = "";
+            for(let i=0; i<5; i++) {
+                dnaStr += bases[randInt(0,3)] + "-" + bases[randInt(0,3)] + " : " + Math.random().toFixed(4) + "\n";
+            }
+            dnaBox.innerText = dnaStr;
+        }
+
+        // Hex Sniffer Flow
+        const encFlow = document.getElementById('enc-flow');
+        function addHexStream() {
+            const d = document.createElement('div');
+            d.innerText = `[${new Date().getMilliseconds()}ms] 0x` + Math.floor(Math.random()*16777215).toString(16).toUpperCase() + ` -> DATA_ENC`;
+            encFlow.prepend(d);
+            if(encFlow.children.length > 12) encFlow.lastChild.remove();
+        }
+
+        // Auto-Typing Terminal Emulator
+        const termOut = document.getElementById('terminal-out');
+        const typer = document.getElementById('term-typer');
+        const hackerCmds = [
+            { cmd: "nmap -sV -p- 192.168.0.224", resp: "Scanning all ports...\nPort 22 open (SSH)\nPort 80 open (HTTP)\nPort 443 open (HTTPS)", type: "succ" },
+            { cmd: "python3 root_exploit.py --target=MAIN_FRAME", resp: "Injecting buffer overflow payload...\n[!] Memory address 0x00A4F breached.", type: "succ" },
+            { cmd: "ssh -i rsa_key root@192.168.0.224", resp: "Connection refused. Firewall active.", type: "err" },
+            { cmd: "./bypass_fw.sh --force", resp: "Rerouting IP through 7 proxies...\nBypass successful. Tunnel established.", type: "succ" },
+            { cmd: "tar -cvzf data_dump.tar.gz /var/www/secure_db/", resp: "Compressing files... \n1042 files archived. Ready for exfiltration.", type: "succ" }
+        ];
+        
+        let cmdIndex = 0; let charIndex = 0;
+
+        function runTerminal() {
+            if(cmdIndex >= hackerCmds.length) cmdIndex = 0; // Loop commands
+            let current = hackerCmds[cmdIndex];
+
+            if(charIndex < current.cmd.length) {
+                typer.innerText += current.cmd.charAt(charIndex);
+                charIndex++;
+                setTimeout(runTerminal, randInt(20, 80)); // Typewriter effect
+            } else {
+                // Command finished typing
+                setTimeout(() => {
+                    // Push command to history
+                    const cmdDiv = document.createElement('div'); cmdDiv.className = 'term-line cmd'; cmdDiv.innerText = `root@ravi-os:~# ${current.cmd}`;
+                    termOut.prepend(cmdDiv);
+                    
+                    // Push response
+                    const respDiv = document.createElement('div'); respDiv.className = `term-line ${current.type}`; respDiv.innerText = current.resp;
+                    termOut.prepend(respDiv);
+
+                    // Clear and next
+                    typer.innerText = "";
+                    charIndex = 0; cmdIndex++;
+                    
+                    // Keep terminal clean
+                    if(termOut.children.length > 20) { for(let i=0; i<5; i++) termOut.lastChild.remove(); }
+                    
+                    setTimeout(runTerminal, 1500); // Pause before next command
+                }, 500);
+            }
+        }
+
+        // --- 5. SYSTEM INITIALIZATION & LOOPS ---
+        const matrix = new MatrixRain();
+        const nodes = new NetworkNodes();
+        const radar = new Radar();
+
+        function renderLoop() {
+            matrix.draw();
+            nodes.draw();
+            radar.draw();
+            requestAnimationFrame(renderLoop);
+        }
+
+        // Start Canvas Engine
+        renderLoop();
+
+        // Start DOM Intervals
+        setInterval(updateTime, 1000); updateTime();
+        setInterval(updateResources, 800);
+        setInterval(updateBrute, 80); // Very fast for cracking effect
+        setInterval(streamDNA, 150);
+        setInterval(addHexStream, 100);
+        
+        // Start Terminal
+        setTimeout(runTerminal, 1000);
+
+        // Interactive Feature: Red Alert Mode
+        document.body.addEventListener('click', () => {
+            document.body.classList.toggle('red-alert');
+            const alertSnd = new Audio('data:audio/wav;base64,UklGRl9vT19XQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YU'); // Dummy silent audio, replace with real beep if needed
+            if(document.body.classList.contains('red-alert')) {
+                document.getElementById('fw-val').innerText = "CRITICAL";
+                typer.style.color = "#ff003c";
+            } else {
+                typer.style.color = "var(--neon-green)";
+            }
+        });
+
+    </script>
+</body>
+</html>
